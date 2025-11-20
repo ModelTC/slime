@@ -7,6 +7,8 @@ from typing import Any, Dict
 import yaml
 from transformers import AutoConfig
 
+from slime.backends.lightllm_utils.arguments import add_lightllm_arguments
+from slime.backends.lightllm_utils.arguments import validate_args as lightllm_validate_args
 from slime.backends.sglang_utils.arguments import add_sglang_arguments
 from slime.backends.sglang_utils.arguments import validate_args as sglang_validate_args
 from slime.utils.eval_config import EvalDatasetConfig, build_eval_dataset_configs, ensure_dataset_list
@@ -150,6 +152,13 @@ def get_slime_extra_args_provider(add_custom_arguments=None):
 
         # rollout
         def add_rollout_arguments(parser):
+            parser.add_argument(
+                "--rollout-backend",
+                type=str,
+                choices=["sglang", "lightllm"],
+                default="sglang",
+                help="Backend inference engine to use for rollout (sglang or lightllm)",
+            )
             parser.add_argument(
                 "--hf-checkpoint",
                 type=str,
@@ -1153,6 +1162,7 @@ def get_slime_extra_args_provider(add_custom_arguments=None):
         parser = add_router_arguments(parser)
         parser = add_debug_arguments(parser)
         parser = add_sglang_arguments(parser)
+        parser = add_lightllm_arguments(parser)
         parser = add_network_arguments(parser)
         parser = add_reward_model_arguments(parser)
         parser = add_rollout_buffer_arguments(parser)
@@ -1222,7 +1232,11 @@ def parse_args(add_custom_arguments=None):
             )
             args.moe_token_dispatcher_type = "alltoall"
 
-    sglang_validate_args(args)
+    # Validate backend-specific arguments
+    if args.rollout_backend == "sglang":
+        sglang_validate_args(args)
+    elif args.rollout_backend == "lightllm":
+        lightllm_validate_args(args)
 
     return args
 

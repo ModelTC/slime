@@ -10,7 +10,6 @@ import ray
 import torch
 from ray.util.scheduling_strategies import PlacementGroupSchedulingStrategy
 
-from slime.backends.sglang_utils.sglang_engine import SGLangEngine
 from slime.ray.rollout_data_source import RolloutDataSourceWithBuffer
 from slime.rollout.base_types import call_rollout_fn
 from slime.utils import tracking_utils
@@ -273,7 +272,19 @@ def init_rollout_engines(args, pg, all_rollout_engines):
 
     pg, reordered_bundle_indices = pg
 
-    RolloutRayActor = ray.remote(SGLangEngine)
+    # Dynamically select backend engine based on args
+    if args.rollout_backend == "sglang":
+        from slime.backends.sglang_utils.sglang_engine import SGLangEngine
+
+        EngineClass = SGLangEngine
+    elif args.rollout_backend == "lightllm":
+        from slime.backends.lightllm_utils.lightllm_engine import LightLLMEngine
+
+        EngineClass = LightLLMEngine
+    else:
+        raise ValueError(f"Unknown rollout backend: {args.rollout_backend}")
+
+    RolloutRayActor = ray.remote(EngineClass)
 
     rollout_engines = []
     for i in range(num_engines):
