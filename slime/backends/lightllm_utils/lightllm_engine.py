@@ -1,15 +1,15 @@
 import dataclasses
 import logging
 import multiprocessing
+import os
+import signal
 import time
 from typing import List, Optional
 
 import requests
-import sglang_router
+import torch
 from lightllm.server.api_server import launch_server
 from lightllm.server.core.objs.start_args_type import StartArgs
-from packaging.version import parse
-from sglang.srt.utils import kill_process_tree
 from urllib3.exceptions import NewConnectionError
 
 from slime.ray.ray_actor import RayActor
@@ -32,6 +32,7 @@ def get_base_gpu_id(args, rank):
 
 
 def launch_server_process(server_args: StartArgs) -> multiprocessing.Process:
+    torch.multiprocessing.set_start_method("spawn")
     p = multiprocessing.Process(target=launch_server, args=(server_args,))
     p.start()
 
@@ -56,7 +57,7 @@ def _wait_server_healthy(base_url, api_key, is_process_alive):
     with requests.Session() as session:
         while True:
             try:
-                response = session.get(f"{base_url}/health_generate", headers=headers)
+                response = session.get(f"{base_url}/health", headers=headers)
                 if response.status_code == 200:
                     break
             except requests.RequestException:
@@ -87,6 +88,7 @@ class LightLLMEngine(RayActor):
     def __init__(self, args, rank: int):
         self.args = args
         self.rank = rank
+        assert self.args.use_slime_router, "LightLLMEngine must use slime router"
 
     def init(self, dist_init_addr, port, nccl_port, host=None):
         self.router_ip = self.args.sglang_router_ip
@@ -134,15 +136,9 @@ class LightLLMEngine(RayActor):
         logger.info(f"Launch LightLLM HttpServerEngineAdapter at: {self.server_host}:{self.server_port}")
         self.process = launch_server_process(StartArgs(**server_args_dict))
         if self.node_rank == 0 and self.router_ip and self.router_port:
-            if parse(sglang_router.__version__) <= parse("0.2.1") or self.args.use_slime_router:
-                response = requests.post(
-                    f"http://{self.router_ip}:{self.router_port}/add_worker?url=http://{self.server_host}:{self.server_port}"
-                )
-            else:
-                response = requests.post(
-                    f"http://{self.router_ip}:{self.router_port}/workers",
-                    json={"url": f"http://{self.server_host}:{self.server_port}"},
-                )
+            response = requests.post(
+                f"http://{self.router_ip}:{self.router_port}/add_worker?url=http://{self.server_host}:{self.server_port}"
+            )
             response.raise_for_status()
 
     def _make_request(self, endpoint: str, payload: Optional[dict] = None):
@@ -236,14 +232,11 @@ class LightLLMEngine(RayActor):
         logger.info(f"Shutdown engine {self.server_host}:{self.server_port}...")
         if self.node_rank == 0:
             worker_url = f"http://{self.server_host}:{self.server_port}"
-            if parse(sglang_router.__version__) <= parse("0.2.1") or self.args.use_slime_router:
-                response = requests.post(
-                    f"http://{self.router_ip}:{self.router_port}/remove_worker?url=http://{self.server_host}:{self.server_port}"
-                )
-            else:
-                response = requests.delete(f"http://{self.router_ip}:{self.router_port}/workers/{worker_url}")
+            response = requests.post(
+                f"http://{self.router_ip}:{self.router_port}/remove_worker?url=http://{self.server_host}:{self.server_port}"
+            )
             response.raise_for_status()
-        kill_process_tree(self.process.pid)
+        os.kill(self.process.pid, signal.SIGHUP)
 
     def get_weight_version(self):
         if self.node_rank != 0:
@@ -367,7 +360,8 @@ def _compute_server_args(args, rank, dist_init_addr, nccl_port, host, port):
         "host": host,
         "port": port,
         # Distributed settings
-        "nccl_host": dist_init_addr if dist_init_addr else host,
+        # TODO
+        # "nccl_host": dist_init_addr if dist_init_addr else host,
         "nccl_port": nccl_port,
         "nnodes": nnodes,
         "node_rank": node_rank,

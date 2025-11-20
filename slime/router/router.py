@@ -82,17 +82,25 @@ class SlimeRouter:
             try:
                 # Prefer parsing JSON if possible
                 data = json.loads(content)
+                # Copy headers but remove content-length to let FastAPI calculate it correctly
+                response_headers = dict(response.headers)
+                response_headers.pop("content-length", None)
+                response_headers.pop("Content-Length", None)
                 return JSONResponse(
                     content=data,
                     status_code=response.status_code,
-                    headers=dict(response.headers),
+                    headers=response_headers,
                 )
             except Exception:
                 # Fall back to raw body with original content type
+                # Copy headers but remove content-length to let FastAPI calculate it correctly
+                response_headers = dict(response.headers)
+                response_headers.pop("content-length", None)
+                response_headers.pop("Content-Length", None)
                 return Response(
                     content=content,
                     status_code=response.status_code,
-                    headers=dict(response.headers),
+                    headers=response_headers,
                     media_type=content_type or None,
                 )
 
