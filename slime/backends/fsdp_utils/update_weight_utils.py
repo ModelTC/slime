@@ -31,6 +31,8 @@ try:
 except ImportError:
     use_flattened_tensor_bucket = False
 
+# TODO
+use_flattened_tensor_bucket = False
 
 logger = logging.getLogger(__name__)
 

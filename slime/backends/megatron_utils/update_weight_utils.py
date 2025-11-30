@@ -36,6 +36,9 @@ try:
 except Exception:
     use_flattened_tensor_bucket = False
 
+# TODO
+use_flattened_tensor_bucket = False
+
 
 def all_gather_param(name: str, param: torch.nn.Parameter) -> torch.Tensor:
     """

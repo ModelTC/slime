@@ -90,13 +90,13 @@ class LightLLMEngine(RayActor):
         self.rank = rank
         assert self.args.use_slime_router, "LightLLMEngine must use slime router"
 
-    def init(self, dist_init_addr, port, nccl_port, host=None):
+    def init(self, dist_init_addr, port, nccl_port, host=None, visual_nccl_ports=None):
         self.router_ip = self.args.sglang_router_ip
         self.router_port = self.args.sglang_router_port
 
         host = host or get_host_info()[1]
         server_args_dict, external_engine_need_check_fields = _compute_server_args(
-            self.args, self.rank, dist_init_addr, nccl_port, host, port
+            self.args, self.rank, dist_init_addr, nccl_port, host, port, visual_nccl_ports
         )
 
         self.node_rank = server_args_dict["node_rank"]
@@ -109,6 +109,7 @@ class LightLLMEngine(RayActor):
             self._init_normal(server_args_dict)
 
     def _init_external(self, expect_server_args, external_engine_need_check_fields):
+        # TODO
         logger.info(f"Use external LightLLM engine (rank={self.rank}, expect_server_args={expect_server_args})")
 
         def _get_actual_server_args():
@@ -133,7 +134,6 @@ class LightLLMEngine(RayActor):
         _sanity_check_server_args(actual_server_args, expect_server_args)
 
     def _init_normal(self, server_args_dict):
-        logger.info(f"Launch LightLLM HttpServerEngineAdapter at: {self.server_host}:{self.server_port}")
         self.process = launch_server_process(StartArgs(**server_args_dict))
         if self.node_rank == 0 and self.router_ip and self.router_port:
             response = requests.post(
@@ -157,7 +157,11 @@ class LightLLMEngine(RayActor):
         url = f"http://{self.server_host}:{self.server_port}/{endpoint}"
         response = requests.post(url, json=payload or {})
         response.raise_for_status()
-        return response.json()
+        # TODO : 有些请求返回形式不是json格式
+        try:
+            return response.json()
+        except:
+            return {"context": response.text}
 
     def health_generate(self, timeout: float = 5.0) -> bool:
         """Run /health on the underlying LightLLM HTTP server.
@@ -346,31 +350,37 @@ class LightLLMEngine(RayActor):
         return response
 
 
-def _compute_server_args(args, rank, dist_init_addr, nccl_port, host, port):
+def _compute_server_args(args, rank, dist_init_addr, nccl_port, host, port, visual_nccl_ports=None):
     nnodes = max(1, args.rollout_num_gpus_per_engine // args.num_gpus_per_node)
     node_rank = rank % nnodes
+
+    # Calculate GPU allocation for this engine
+    base_gpu_id = get_base_gpu_id(args, rank)
+    num_gpus = min(args.num_gpus_per_node, args.rollout_num_gpus_per_engine)
+    gpu_ids = [str((base_gpu_id + i) % args.num_gpus_per_node) for i in range(num_gpus)]
+    cuda_visible_devices = ",".join(gpu_ids)
+    logger.info(f"CUDA_VISIBLE_DEVICES: {cuda_visible_devices}")
+    os.environ["CUDA_VISIBLE_DEVICES"] = cuda_visible_devices
 
     # Map slime args to lightllm's StartArgs
     kwargs = {
         # Model settings
         "model_dir": args.hf_checkpoint,
         "trust_remote_code": True,
-        "load_way": "HF",
+        # memory
+        "enable_torch_memory_saver": args.offload_rollout,
         # Network settings
         "host": host,
         "port": port,
         # Distributed settings
-        # TODO
-        # "nccl_host": dist_init_addr if dist_init_addr else host,
         "nccl_port": nccl_port,
         "nnodes": nnodes,
         "node_rank": node_rank,
         # Parallelism settings
         "tp": args.rollout_num_gpus_per_engine,
-        "dp": 1,  # LightLLM's dp is different from sglang, default to 1
+        # Visual settings
+        "visual_nccl_ports": visual_nccl_ports or [29500],  # Use provided ports or fallback to default
         # Memory settings
-        "mem_fraction": 0.9,
-        "max_total_token_num": None,  # Will be auto-calculated
     }
 
     # Add optional dtype setting

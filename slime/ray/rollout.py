@@ -314,6 +314,9 @@ def init_rollout_engines(args, pg, all_rollout_engines):
                     "SGLANG_MEMORY_SAVER_CUDA_GRAPH": "true",
                     "SGLANG_BATCH_INVARIANT_OPS_ENABLE_MM_FALLBACK_VARIANT": "true",
                     "SGLANG_ENABLE_HEALTH_ENDPOINT_GENERATION": "false",
+                    "NCCL_CUMEM_ENABLE": "0",
+                    "NCCL_NVLS_ENABLE": "0",
+                    # "LIGHTLLM_LOG_LEVEL": "INFO"
                 }
             },
         ).remote(args, rank=i)
@@ -402,6 +405,8 @@ def _allocate_rollout_engine_addr_and_ports_normal(*, args, num_engines, rollout
         for i in range(num_engines_on_this_node):
             addr_and_ports[rank + i]["port"] = get_port()
             addr_and_ports[rank + i]["nccl_port"] = get_port()
+            # Allocate visual_nccl_ports for LightLLM engines (default visual_dp=1, so 1 port per engine)
+            addr_and_ports[rank + i]["visual_nccl_ports"] = [get_port() for _ in range(1)]
 
         if args.rollout_num_gpus_per_engine > args.num_gpus_per_node:
             num_node_per_engine = args.rollout_num_gpus_per_engine // args.num_gpus_per_node
@@ -418,7 +423,7 @@ def _allocate_rollout_engine_addr_and_ports_normal(*, args, num_engines, rollout
                 addr_and_ports[rank + i]["dist_init_addr"] = f"{get_addr()}:{get_port(6 + dp_size)}"
 
     for i, _ in rollout_engines:
-        for key in ["port", "nccl_port", "dist_init_addr"]:
+        for key in ["port", "nccl_port", "dist_init_addr", "visual_nccl_ports"]:
             assert key in addr_and_ports[i], f"Engine {i} {key} is not set."
         logger.info(f"Ports for engine {i}: {addr_and_ports[i]}")
 

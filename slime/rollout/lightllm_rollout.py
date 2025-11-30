@@ -164,11 +164,11 @@ async def generate(args: Namespace, sample: Sample, sampling_params: dict[str, A
     # Extract token information if available
     if "tokens" in output:
         # LightLLM returns detailed token information when return_details=True
+        # Note: LightLLM only returns generated tokens (not prompt tokens),
+        # so we don't need to filter by "generated" flag (which LightLLM doesn't provide)
         token_details = output["tokens"]
-        new_response_tokens = [token["id"] for token in token_details if token.get("generated", False)]
-        new_response_log_probs = [
-            token.get("logprob", 0.0) for token in token_details if token.get("generated", False)
-        ]
+        new_response_tokens = [token["id"] for token in token_details]
+        new_response_log_probs = [token.get("logprob", 0.0) for token in token_details]
 
         # Update sample with tokens
         if sample.tokens:
@@ -176,18 +176,20 @@ async def generate(args: Namespace, sample: Sample, sampling_params: dict[str, A
         else:
             sample.tokens = new_response_tokens
 
-        sample.response_length = len(new_response_tokens)
+        sample.response_length += len(new_response_tokens)
 
         if sample.rollout_log_probs is None:
             sample.rollout_log_probs = []
         sample.rollout_log_probs += new_response_log_probs
     else:
         # Fallback if token details not available
+        # Note: This branch won't have log_probs, which may cause loss to be 0
+        logger.warning("LightLLM response missing 'tokens' field - log_probs will be unavailable")
         if sample.tokens:
             # Tokenize the new response to get tokens
             new_tokens = state.tokenizer(generated_text, add_special_tokens=False)["input_ids"]
             sample.tokens = sample.tokens + new_tokens
-            sample.response_length = len(new_tokens)
+            sample.response_length += len(new_tokens)
         else:
             # First turn, tokenize everything
             all_text = text_input + generated_text
@@ -195,7 +197,7 @@ async def generate(args: Namespace, sample: Sample, sampling_params: dict[str, A
             prompt_tokens = state.tokenizer(text_input, add_special_tokens=False)["input_ids"]
             new_tokens = all_tokens[len(prompt_tokens) :]
             sample.tokens = all_tokens
-            sample.response_length = len(new_tokens)
+            sample.response_length += len(new_tokens)
 
     # Set sample status based on finish_reason
     finish_reason = output.get("finish_reason", "length")
