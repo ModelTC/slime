@@ -34,7 +34,7 @@ CKPT_ARGS=(
    --ref-load /root/Qwen3-4B_torch_dist
    --load /root/Qwen3-4B_slime/
    --save /root/Qwen3-4B_slime/
-   --save-interval 20
+   --save-interval 50
 )
 
 ROLLOUT_ARGS=(
@@ -115,7 +115,7 @@ LIGHTLLM_ARGS=(
    --lightllm-max_req_total_len 40960
    --lightllm-disable_custom_allreduce
    --lightllm-enable_fa3
-   --lightllm-mem_fraction 0.5
+   --lightllm-mem_fraction 0.6
    --lightllm-graph_max_batch_size 512
 )
 

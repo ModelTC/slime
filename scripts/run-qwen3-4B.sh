@@ -14,6 +14,7 @@ set -ex
 
 # will prevent ray from buffering stdout/stderr
 export PYTHONBUFFERED=16
+WANDB_KEY=843fa0c4e28556dde317acc7de2044dd4e9e4cb9
 
 NVLINK_COUNT=$(nvidia-smi topo -m 2>/dev/null | grep -o 'NV[0-9][0-9]*' | wc -l)
 if [ "$NVLINK_COUNT" -gt 0 ]; then
@@ -32,7 +33,7 @@ CKPT_ARGS=(
    --ref-load /root/Qwen3-4B_torch_dist
    --load /root/Qwen3-4B_slime/
    --save /root/Qwen3-4B_slime/
-   --save-interval 20
+   --save-interval 100
 )
 
 ROLLOUT_ARGS=(

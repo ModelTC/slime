@@ -5,7 +5,7 @@ import random
 import time
 from glob import glob
 from pathlib import Path
-from typing import List, Union
+from typing import Any, Dict, List, Optional, Union
 
 import numpy as np
 import ray
@@ -110,12 +110,12 @@ class RolloutManager:
         if self.args.debug_train_only:
             # if debug train only, we don't generate evaluation data
             return
+
         # TODO: add fault tolerance to eval
-        data = call_rollout_fn(
-            self.eval_generate_rollout, self.args, rollout_id, self.data_source, evaluation=True
-        ).data
+        result = call_rollout_fn(self.eval_generate_rollout, self.args, rollout_id, self.data_source, evaluation=True)
+        data = result.data
         self._save_debug_rollout_data(data, rollout_id=rollout_id, evaluation=True)
-        metrics = _log_eval_rollout_data(rollout_id, self.args, data)
+        metrics = _log_eval_rollout_data(rollout_id, self.args, data, result.metrics)
         if self._metric_checker is not None:
             self._metric_checker.on_eval(metrics)
 
@@ -406,7 +406,8 @@ def _allocate_rollout_engine_addr_and_ports_normal(*, args, num_engines, rollout
 
         def get_addr_and_ports():
             # use small ports to prevent ephemeral port between 32768 and 65536.
-            start_port = 10000
+            # also, ray uses port 10002-19999, thus we avoid near-10002 to avoid racing condition
+            start_port = 15000
 
             def port(consecutive=1):
                 nonlocal start_port
@@ -477,7 +478,6 @@ def _start_router(args):
         router_args = RouterArgs.from_cli_args(args, use_router_prefix=True)
         router_args.host = args.sglang_router_ip
         router_args.port = args.sglang_router_port
-        router_args.balance_abs_threshold = 0
         router_args.prometheus_port = find_available_port(random.randint(4000, 5000))
 
         if hasattr(router_args, "log_level"):
@@ -500,8 +500,8 @@ def _start_router(args):
     logger.info(f"Router launched at {args.sglang_router_ip}:{args.sglang_router_port}")
 
 
-def _log_eval_rollout_data(rollout_id, args, data):
-    log_dict = {}
+def _log_eval_rollout_data(rollout_id, args, data, extra_metrics: Optional[Dict[str, Any]] = None):
+    log_dict = extra_metrics or {}
     for key in data.keys():
         rewards = data[key]["rewards"]
         log_dict[f"eval/{key}"] = sum(rewards) / len(rewards)
