@@ -44,7 +44,7 @@ ROLLOUT_ARGS=(
    --apply-chat-template
    --rollout-shuffle
    --rm-type deepscaler
-   --num-rollout 3000
+   --num-rollout 30
    --rollout-batch-size 32
    --n-samples-per-prompt 8
    --rollout-max-response-len 8192
@@ -115,8 +115,10 @@ LIGHTLLM_ARGS=(
    --lightllm-max_req_total_len 40960
    --lightllm-disable_custom_allreduce
    --lightllm-enable_fa3
-   --lightllm-mem_fraction 0.6
+   --lightllm-mem_fraction 0.7
    --lightllm-graph_max_batch_size 512
+   --lightllm-router_token_ratio 0.9
+   --lightllm-router_max_new_token_len 1024
 )
 
 MISC_ARGS=(
